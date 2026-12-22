@@ -282,6 +282,25 @@ const ALT_NOTE = {
   "We would be grateful if you could send the quotation to the contact person above by {deadline}.": "회신 안내 문장 전체를 대신해요. 위 담당자에게 기한까지 보내 달라는 뜻이에요.",
   "We would appreciate it if you could send us the quotation by {deadline}.": "회신 안내 문장 전체를 대신해요. 받는 곳을 '저희'로 짧게 쓴 표현이에요."
 };
+// 뜻과 함께 보여 줄 '언제 쓰는지' 설명 (받는 사람 줄·맺음말만)
+const ALT_USE = {
+  "To Whom It May Concern,": "받는 곳의 이름·부서를 모를 때 써요(부서·장소 이름은 안 씀). 받는 곳을 알면 선생님 틀(Dear ~ at ~,)이 더 맞아요.",
+  "Dear Sir or Madam,": "받는 사람 이름을 모를 때 써요. 받는 곳을 알면 선생님 틀(Dear ~ at ~,)이 더 맞아요.",
+  "Kind regards,": "무난하고 조금 부드러워요(수업 서신에 쓴 것).",
+  "With the highest regards,": "가장 격식 있는 공문에 써요.",
+  "Respectfully yours,": "직급이 높은 상대에게 써요.",
+  "Respectfully,": "Respectfully yours를 짧게 쓴 것이에요.",
+  "With warmest regards,": "정중하면서 따뜻하게 맺을 때 써요.",
+  "With kindest regards,": "정중하면서 부드럽게 맺을 때 써요.",
+  "With best regards,": "공문에 무난해요.",
+  "Best regards,": "가장 많이 써요.",
+  "Warm regards,": "연락을 주고받은 사이에 써요.",
+  "Sincerely yours,": "공문 기본이에요.",
+  "Sincerely,": "미국식으로 짧게 써요.",
+  "Yours sincerely,": "받는 사람 이름을 알 때 써요.",
+  "Yours faithfully,": "Dear Sir or Madam처럼 이름을 모를 때 짝으로 써요."
+};
+const useLine = tpl => ALT_USE[tpl] ? `<p class="lbl use">${esc(ALT_USE[tpl])}</p>` : "";
 // 인사말 문장의 한국어 뜻 (인사말 파트에서 뜻을 보고 영어로 떠올리기)
 const GREET_KO = {
   "We deeply appreciate your department's hard work and wish you continued success.": "귀 부서의 노고에 깊이 감사드리며, 앞으로도 계속 발전하시기를 바랍니다.",
@@ -511,8 +530,8 @@ function altsHTML(t, sc, ko) {
   if (!rows.length) return "";
   return `<details class="alts"><summary><b>다른 표현 보기</b> <span class="lbl">모범 서신의 ①② 번호 자리에 대신 써도 정답이에요</span></summary>
   <ol class="altlist">${rows.map((s, i) => `<li><div class="althead"><b>${circ(i)} ${esc(s.label)}</b></div>
-    <div class="altrow"><span class="lbl">원래</span><div><span class="mono small">${tplHTML(s.options[0], v).replace(/\n/g, "<br>")}</span>${ko && koOf(s, v) ? `<p class="lbl">뜻: ${esc(koOf(s, v))}</p>` : ""}</div></div>
-    ${optsOf(s, v).slice(1).map(o => `<div class="altrow"><span class="lbl">바꿔 쓰기</span><div><span class="mono small">${tplHTML(o.tpl, o.v).replace(/\n/g, "<br>")}</span><p class="lbl">${esc(ko && koFor(o.tpl, o.v) ? "뜻: " + koFor(o.tpl, o.v) + (o.note ? " · " + o.note : "") : (o.note || altNote(o.tpl, s)))}</p></div></div>`).join("")}</li>`).join("")}</ol></details>`;
+    <div class="altrow"><span class="lbl">원래</span><div><span class="mono small">${tplHTML(s.options[0], v).replace(/\n/g, "<br>")}</span>${ko && koOf(s, v) ? `<p class="lbl">뜻: ${esc(koOf(s, v))}</p>` + useLine(s.options[0]) : ""}</div></div>
+    ${optsOf(s, v).slice(1).map(o => `<div class="altrow"><span class="lbl">바꿔 쓰기</span><div><span class="mono small">${tplHTML(o.tpl, o.v).replace(/\n/g, "<br>")}</span><p class="lbl">${esc(ko && koFor(o.tpl, o.v) ? "뜻: " + koFor(o.tpl, o.v) + (o.note ? " · " + o.note : "") : (o.note || altNote(o.tpl, s)))}</p>${ko && koFor(o.tpl, o.v) ? useLine(o.tpl) : ""}</div></div>`).join("")}</li>`).join("")}</ol></details>`;
 }
 function clueHTML(t, sc, n, hint, ko) {
   const v = vals(sc), slots = t.build(sc);
