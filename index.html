@@ -135,6 +135,7 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
 .whob:hover{background:color-mix(in srgb,var(--pri-ink) 14%,transparent)}
 .whogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin:16px 0}
 .facts-box{margin:8px 0;padding:8px 12px;border-radius:8px;background:var(--zone)}.facts-box p{margin:6px 0}
+.ko::before{content:attr(data-ko);color:var(--mute);font-family:"Noto Sans KR",system-ui,sans-serif;font-size:13px;font-weight:500}.ko.blk{display:block;margin:2px 0 0;white-space:normal}.ko.none::before{font-style:italic;opacity:.8}
 .how{margin:8px 0}.how p{margin:4px 0}
 .altn::before{content:attr(data-n);color:var(--warn);font-weight:700;margin-inline-end:4px;font-family:"Noto Sans KR",system-ui,sans-serif}
 .altlist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}.altlist>li{border-top:1px solid var(--line);padding-top:8px}.altrow{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;margin:4px 0}.altrow p{margin:2px 0 0}
@@ -159,6 +160,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 <script src="data.js"></script>
 <script src="classdata.js"></script>
 <script src="engine.js"></script>
+<script src="kodata.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

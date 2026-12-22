@@ -222,9 +222,9 @@ const CIRC = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
 const circ = i => i < CIRC.length ? CIRC[i] : `(${i + 1})`;
 // 번호 표시는 CSS 글자라 복사·채점에 섞이지 않음
 const altMark = i => `<span class="altn" data-n="${circ(i)}" aria-label="다른 표현 ${i + 1}번"></span>`;
-function modelHTML(t, sc) {
+function modelHTML(t, sc, ko) {
   const v = vals(sc), sl = t.build(sc); let k = 0;
-  return sl.map((s, i) => (optsOf(s, v).length > 1 ? altMark(k++) : "") + tplHTML(s.options[0], v) + (i < sl.length - 1 ? "\n".repeat((s.after == null ? 1 : s.after) + 1) : "")).join("");
+  return sl.map((s, i) => (optsOf(s, v).length > 1 ? altMark(k++) : "") + tplHTML(s.options[0], v) + (ko ? koMark(koOf(s, v), "blk") : "") + (i < sl.length - 1 ? "\n".repeat((s.after == null ? 1 : s.after) + 1) : "")).join("");
 }
 // 다른 표현마다 한 줄 쓰임 설명 (없으면 기본 설명)
 const ALT_NOTE = {
@@ -282,7 +282,45 @@ const ALT_NOTE = {
   "We would be grateful if you could send the quotation to the contact person above by {deadline}.": "회신 안내 문장 전체를 대신해요. 위 담당자에게 기한까지 보내 달라는 뜻이에요.",
   "We would appreciate it if you could send us the quotation by {deadline}.": "회신 안내 문장 전체를 대신해요. 받는 곳을 '저희'로 짧게 쓴 표현이에요."
 };
-const altNote = (o, s) => ALT_NOTE[o] || (s && s.row && s.row.k === "greet" ? "첫인사 문장 전체를 대신해요. 반 친구가 쓴 첫인사예요." : "이 줄 전체를 대신해서 써도 정답이에요.");
+// 인사말 문장의 한국어 뜻 (인사말 파트에서 뜻을 보고 영어로 떠올리기)
+const GREET_KO = {
+  "We deeply appreciate your department's hard work and wish you continued success.": "귀 부서의 노고에 깊이 감사드리며, 앞으로도 계속 발전하시기를 바랍니다.",
+  "We would like to extend our warmest greetings to you.": "따뜻한 인사를 드립니다.",
+  "We hope this letter finds you well.": "잘 지내고 계시기를 바랍니다.",
+  "We wish your company continued success and growth.": "귀사의 지속적인 성공과 발전을 기원합니다.",
+  "We wish you continued success and growth.": "앞으로도 계속 성공하고 발전하시기를 기원합니다.",
+  "We wish you continued success.": "앞으로도 계속 잘되시기를 바랍니다.",
+  "It's nice to connect with you.": "연락드리게 되어 반갑습니다.",
+  "We send our warm greetings.": "따뜻한 인사를 전합니다.",
+  "We hope you are having a productive week.": "보람찬 한 주 보내고 계시기를 바랍니다.",
+  "It's a pleasure to contact you.": "연락드리게 되어 기쁩니다.",
+  "We hope you are doing well.": "잘 지내고 계시기를 바랍니다.",
+  "We hope everything is going well for you.": "모든 일이 잘되고 있기를 바랍니다.",
+  "Thank you for your pre-registration.": "사전 등록해 주셔서 감사합니다."
+};
+const greetKo = (s, v) => GREET_KO[E.fill(s.options[0], v || {})] || "";
+// 다른 파트의 문장 뜻 (kodata.js): 문장 틀의 뜻에 그 상황의 값을 넣음
+const KD = window.KO_DATA || { tpl: {}, val: {} };
+function koVal(x) {
+  x = String(x);
+  if (KD.val[x]) return KD.val[x];
+  if (/\n/.test(x)) return x.split("\n").map(koVal).join(", ");
+  const m = x.match(/^24:00 on (.+)$/); if (m) return m[1] + " 24시";
+  return x.replace(/^the /i, "");
+}
+function koFor(tpl, v) {
+  if (GREET_KO[E.fill(tpl, v || {})]) return GREET_KO[E.fill(tpl, v || {})];
+  const T = KD.tpl[tpl.replace(/\{[^}]*\}/g, "{}")]; if (T == null) return "";
+  const vals = [...tpl.matchAll(/\{([^}]*)\}/g)].map(m => v && v[m[1]] != null ? v[m[1]] : m[1]);
+  return T.replace(/\{(\d+)\}/g, (m, i) => koVal(vals[i - 1]));
+}
+// 옮길 뜻이 없는 줄 (발신자·날짜·서명·이니셜)
+const NO_KO = new Set(["sender", "date", "sign", "ini"]);
+const koSkip = s => NO_KO.has(s.row ? s.row.k : s.key);
+const koOf = (s, v) => koSkip(s) ? "" : koFor(s.options[0], v);
+// 뜻 표시는 CSS 글자라 채점·복사에 섞이지 않음
+const koMark = (ko, cls) => ko ? `<span class="ko${cls ? " " + cls : ""}" data-ko="뜻: ${esc(ko)}"></span>` : "";
+const altNote = (o, s) => ALT_NOTE[o] || (GREET_KO[o] ? "뜻: " + GREET_KO[o] : "") || (s && s.row && s.row.k === "greet" ? "첫인사 문장 전체를 대신해요. 반 친구가 쓴 첫인사예요." : "이 줄 전체를 대신해서 써도 정답이에요.");
 function modelText(t, sc) {
   const v = vals(sc);
   return t.build(sc).map(s => E.fill(s.options[0], v) + "\n".repeat((s.after == null ? 1 : s.after) + 1)).join("").trim();
@@ -467,23 +505,25 @@ function factsHTML(sc) {
     ${sc.src ? `<ul class="plain small">${sc.src.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</details>`;
 }
 // 자리마다 정답으로 인정하는 다른 표현 (접어 두기)
-function altsHTML(t, sc) {
+function altsHTML(t, sc, ko) {
   const v = vals(sc);
   const rows = t.build(sc).filter(s => optsOf(s, v).length > 1);
   if (!rows.length) return "";
   return `<details class="alts"><summary><b>다른 표현 보기</b> <span class="lbl">모범 서신의 ①② 번호 자리에 대신 써도 정답이에요</span></summary>
   <ol class="altlist">${rows.map((s, i) => `<li><div class="althead"><b>${circ(i)} ${esc(s.label)}</b></div>
-    <div class="altrow"><span class="lbl">원래</span><span class="mono small">${tplHTML(s.options[0], v).replace(/\n/g, "<br>")}</span></div>
-    ${optsOf(s, v).slice(1).map(o => `<div class="altrow"><span class="lbl">바꿔 쓰기</span><div><span class="mono small">${tplHTML(o.tpl, o.v).replace(/\n/g, "<br>")}</span><p class="lbl">${esc(o.note || altNote(o.tpl, s))}</p></div></div>`).join("")}</li>`).join("")}</ol></details>`;
+    <div class="altrow"><span class="lbl">원래</span><div><span class="mono small">${tplHTML(s.options[0], v).replace(/\n/g, "<br>")}</span>${ko && koOf(s, v) ? `<p class="lbl">뜻: ${esc(koOf(s, v))}</p>` : ""}</div></div>
+    ${optsOf(s, v).slice(1).map(o => `<div class="altrow"><span class="lbl">바꿔 쓰기</span><div><span class="mono small">${tplHTML(o.tpl, o.v).replace(/\n/g, "<br>")}</span><p class="lbl">${esc(ko && koFor(o.tpl, o.v) ? "뜻: " + koFor(o.tpl, o.v) + (o.note ? " · " + o.note : "") : (o.note || altNote(o.tpl, s)))}</p></div></div>`).join("")}</li>`).join("")}</ol></details>`;
 }
-function clueHTML(t, sc, n, hint) {
+function clueHTML(t, sc, n, hint, ko) {
   const v = vals(sc), slots = t.build(sc);
-  if (n === 1) return `<div class="lbl">모범 서신 · 보면서 치세요</div><pre class="model">${modelHTML(t, sc)}</pre>${LEGEND}${altsHTML(t, sc)}`;
-  if (n === 2) return `<div class="lbl">고정 표현 빈칸${hint ? " · 첫 글자 힌트" : ""}</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}${s.req === false ? " (선택)" : ""}</span><span class="mono">${maskTpl(s.options[0], v, hint > 0)}</span></li>`).join("")}</ol><p class="lbl">자리마다 다른 표현으로 써도 정답이에요. 다른 표현은 1단계 화면이나 채점 결과에서 볼 수 있어요.</p>`;
-  if (n === 3) return `<div class="lbl">문단별 첫 단어${hint ? " · 첫 글자 힌트" : ""}</div><ol class="clue">${slots.map(s => { const full = E.fill(s.options[0], v); const w = full.split(/\s+/)[0]; return `<li><span class="lbl">${esc(s.label)}${s.req === false ? " (선택)" : ""}</span><span class="mono">${hint ? firstLetters(full) : esc(w) + " …"}</span></li>`; }).join("")}</ol>`;
-  if (n === 4) return `<div class="lbl">구조표${hint ? " · 첫 단어 힌트" : ""}</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}${s.req === false ? " (선택)" : ""}</span><span class="mono">${hint ? esc(E.fill(s.options[0], v).split(/\s+/)[0]) + " …" : ""}</span></li>`).join("")}</ol>`;
-  if (hint === 0) return "";
-  return `<div class="lbl">힌트 · 구조표${hint > 1 ? "와 첫 단어" : ""}</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}</span><span class="mono">${hint > 1 ? esc(E.fill(s.options[0], v).split(/\s+/)[0]) + " …" : ""}</span></li>`).join("")}</ol>`;
+  // ko: 파트 연습에서 문장 뜻을 함께 보여 줌 (뜻을 보고 영어로 떠올리기)
+  const K = s => !ko ? "" : koSkip(s) ? koMark("옮길 뜻 없음 · 값 그대로 쓰기", "blk none") : koMark(koOf(s, v), "blk");
+  if (n === 1) return `<div class="lbl">모범 서신 · 보면서 치세요${ko ? " · 회색 글씨는 문장 뜻" : ""}</div><pre class="model">${modelHTML(t, sc, ko)}</pre>${LEGEND}${altsHTML(t, sc, ko)}`;
+  if (n === 2) return `<div class="lbl">고정 표현 빈칸${hint ? " · 첫 글자 힌트" : ""}</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}${s.req === false ? " (선택)" : ""}</span><span class="mono">${maskTpl(s.options[0], v, hint > 0)}${K(s)}</span></li>`).join("")}</ol><p class="lbl">자리마다 다른 표현으로 써도 정답이에요. 다른 표현은 1단계 화면이나 채점 결과에서 볼 수 있어요.</p>`;
+  if (n === 3) return `<div class="lbl">문단별 첫 단어${hint ? " · 첫 글자 힌트" : ""}</div><ol class="clue">${slots.map(s => { const full = E.fill(s.options[0], v); const w = full.split(/\s+/)[0]; return `<li><span class="lbl">${esc(s.label)}${s.req === false ? " (선택)" : ""}</span><span class="mono">${hint ? firstLetters(full) : esc(w) + " …"}${K(s)}</span></li>`; }).join("")}</ol>`;
+  if (n === 4) return `<div class="lbl">구조표${hint ? " · 첫 단어 힌트" : ""}${ko ? " · 뜻을 보고 영어로 떠올려 쓰세요" : ""}</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}${s.req === false ? " (선택)" : ""}</span><span class="mono">${hint ? esc(E.fill(s.options[0], v).split(/\s+/)[0]) + " …" : ""}${K(s)}</span></li>`).join("")}</ol>`;
+  if (hint === 0) return ko ? `<div class="lbl">떠올릴 문장의 뜻 · 영어 문장은 보이지 않아요</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}</span><span class="mono">${K(s)}</span></li>`).join("")}</ol>` : "";
+  return `<div class="lbl">힌트 · 구조표${hint > 1 ? "와 첫 단어" : ""}</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}</span><span class="mono">${hint > 1 ? esc(E.fill(s.options[0], v).split(/\s+/)[0]) + " …" : ""}${K(s)}</span></li>`).join("")}</ol>`;
 }
 /* ---------- 파트 (선생님 틀 순서) ---------- */
 const PART_LBL = { head: "머리 (발신자·날짜·받는 사람·제목)", greet: "인사말", event: "행사 소개", aim: "행사 목적", request: "요청 문장", info: "안내 문장", details: "세부사항", send: "회신 요청", thanks: "마지막 인사", close: "맺음말·서명", form: "첨부 등록신청서" };
@@ -537,6 +577,7 @@ function stage(arg) {
   const U = cur.part === "all" ? t : partView(t, cur.part);
   const curPart = parts.find(x => x.id === cur.part);
   const nextPart = curPart ? parts[parts.indexOf(curPart) + 1] : null;
+  const koMode = !!curPart; // 파트 연습에서 문장 뜻 표시 ('전체로 이어 치기'는 뜻 없이)
   const p = tp(U.id);
   const n = cur.stage;
   const dk = `s:${U.id}:${n}${cur.si ? ":" + cur.si : ""}`;
@@ -557,8 +598,8 @@ function stage(arg) {
     <p class="lbl">다음 단계 조건: 단어 정확도 ${S.settings.pass}% 이상, 필수 자리 빠짐 없음 (설정에서 바꿀 수 있음)</p></nav>
     <section class="work">
       <div class="card scen"><div class="lbl">상황${t.fullBlock ? " · 풀 블록 형식(모든 줄 왼쪽 정렬)" : ""}${t.person ? ` · <a href="#class-${t.letter.id}-${t.person.id}">${esc(t.person.name)}님 서신 원문과 고친 곳 보기</a>` : ""}${t.past ? ` · <a href="#past-${t.past.id}">기출 ${esc(t.past.code)} 원문과 고친 곳 보기</a>` : ""}</div><p>${esc(sc.ko)}</p>${factsHTML(sc)}<p class="lbl">${esc(STAGES[n - 1][1])}</p></div>
-      <div class="grid2 ${n === 5 && cur.hint === 0 ? "solo" : ""}">
-        ${n === 5 && cur.hint === 0 ? "" : `<div class="card clue-box">${clueHTML(U, sc, n, cur.hint)}</div>`}
+      <div class="grid2 ${n === 5 && cur.hint === 0 && !koMode ? "solo" : ""}">
+        ${n === 5 && cur.hint === 0 && !koMode ? "" : `<div class="card clue-box">${clueHTML(U, sc, n, cur.hint, koMode)}</div>`}
         <div class="card input-box"><label for="ans" class="lbl">여기에 타자로 입력</label>
         <textarea id="ans" class="mono" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off">${esc(drafts[dk] || "")}</textarea>
         <div class="row between small lbl"><span id="wc"></span><span>힌트 사용 ${p.hints}회</span></div></div>
@@ -595,7 +636,7 @@ function stage(arg) {
     }
     g.misses.forEach(w => S.misses[w] = (S.misses[w] || 0) + 1);
     markDay(); save();
-    $("#res").innerHTML = resultHTML(g, lay, pass, msg) + altsHTML(U, sc) + `<div class="row end">${pass && n < 5 ? `<button type="button" class="btn pri" id="next">다음 단계로</button>` : ""}${pass && n === 5 && curPart ? `<button type="button" class="btn pri" id="nextPart">${nextPart ? "다음 파트: " + esc(nextPart.short) : "전체로 이어 치기"}</button>` : ""}<button type="button" class="btn sec" id="again">다시 치기</button></div>`;
+    $("#res").innerHTML = resultHTML(g, lay, pass, msg) + altsHTML(U, sc, koMode) + `<div class="row end">${pass && n < 5 ? `<button type="button" class="btn pri" id="next">다음 단계로</button>` : ""}${pass && n === 5 && curPart ? `<button type="button" class="btn pri" id="nextPart">${nextPart ? "다음 파트: " + esc(nextPart.short) : "전체로 이어 치기"}</button>` : ""}<button type="button" class="btn sec" id="again">다시 치기</button></div>`;
     if ($("#nextPart")) $("#nextPart").onclick = () => { cur.part = nextPart ? nextPart.id : "all"; const pp = tp(cur.part === "all" ? t.id : t.id + "~" + cur.part); cur.stage = pp.done5 ? 5 : pp.unlocked; cur.hint = 0; stage(t.id); };
     if ($("#next")) $("#next").onclick = () => { cur.stage = n + 1; cur.hint = 0; stage(t.id); };
     $("#again").onclick = () => { $("#clear").click(); };
@@ -977,6 +1018,7 @@ function settings() {
 }
 
 /* ---------- 시작 ---------- */
+window.__YWL = { types: () => ALL_TYPES, PTYPES, PAST, partKey, partsOf, optsOf, vals };
 buildCards(); CARDS_READY = true;
 function start(data) { if (data && data.drafts && !Object.keys(drafts).length) drafts = data.drafts; route(); }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
