@@ -36,7 +36,7 @@ function makeSlots(rows, alts) {
   const slots = rows.map(r => {
     const tpl = r.text.replace(/\{([^}]*)\}/g, (m, val) => { const key = "x" + (n++); v[key] = val; return "{" + key + "}"; });
     const opts = [tpl];
-    (alts[r.k] || []).forEach(a => { if (a !== E.fill(tpl, v) && !opts.includes(a)) opts.push(a); });
+    (typeof alts[r.k] === "function" ? alts[r.k](tpl, v) : alts[r.k] || []).forEach(a => { if (a !== tpl && a !== E.fill(tpl, v) && E.fill(a, v) !== E.fill(tpl, v) && !opts.includes(a)) opts.push(a); });
     return { key: r.key, label: r.label, options: opts, req: true, row: r };
   });
   // 모범 서신 줄 띄움
@@ -73,7 +73,7 @@ function letterType(id, name, desc, rows, ko, alts, more, info) {
 }
 const GREETS = [];
 C.letters.forEach(L => Object.entries(L.byPerson).forEach(([pid, lines]) => parseLetter(lines).forEach(r => { if (r.k === "greet" && !/[{}]/.test(r.text) && !GREETS.includes(r.text)) GREETS.push(r.text); })));
-// 자리마다 정답으로 인정하는 다른 표현 (공식 서신에 쓸 수 있고 짧고 쉬운 것, 선생님 규칙: Please·Kindly·Feel free 명령형은 빼고 We would ~)
+// 자리마다 정답으로 인정하는 다른 표현 (공식 서신에 쓸 수 있고 짧고 쉬운 것, 수업 규칙: Please·Kindly·Feel free 명령형은 빼고 We would ~)
 const ALTS = {
   close: CLOSINGS,
   greet: ["We hope this letter finds you well.", "We would like to extend our warmest greetings to you.", "We wish you continued success."],
@@ -94,6 +94,24 @@ const ALTS_REG = Object.assign({}, ALTS, {
   send: ["We would appreciate it if you could send the completed registration application to the contact person above.", "We would be grateful if you could return the completed form by the registration deadline."],
   look: ALTS.look.concat(["We look forward to seeing you at the conference."])
 });
+// 장소의 in 위치: 두 형태 모두 정답 (수업 규칙은 in을 맨 뒤 국가 앞에: at BEXCO, Busan, in the Republic of Korea)
+const theOf = c => /^(Republic|United)/.test(String(c || "")) ? "the " : "";
+function inSwap(tpl, v) {
+  const out = []; let m;
+  if ((m = tpl.match(/at \{(x\d+)\}, \{(x\d+)\}, in (the )?\{(x\d+)\}/))) out.push(tpl.replace(m[0], `at {${m[1]}} in {${m[2]}}, {${m[4]}}`));
+  if ((m = tpl.match(/at \{(x\d+)\} in \{(x\d+)\}, \{(x\d+)\}/))) out.push(tpl.replace(m[0], `at {${m[1]}}, {${m[2]}}, in ${theOf(v[m[3]])}{${m[3]}}`));
+  if ((m = tpl.match(/at \{(x\d+)\}, in \{(x\d+)\}, \{(x\d+)\}/))) { out.push(tpl.replace(m[0], `at {${m[1]}} in {${m[2]}}, {${m[3]}}`)); out.push(tpl.replace(m[0], `at {${m[1]}}, {${m[2]}}, in ${theOf(v[m[3]])}{${m[3]}}`)); }
+  return out;
+}
+const INV_REQ = ["We would be honored to invite you as a speaker at", "We would like to invite you to speak at", "It is our great pleasure to invite you as a speaker at"];
+const ALTS_INV = Object.assign({}, ALTS, {
+  greet: ["We deeply appreciate your company's hard work and wish you continued success."].concat(ALTS.greet),
+  event: inSwap,
+  request: tpl => { const h = INV_REQ.find(x => tpl.startsWith(x)); return h ? INV_REQ.filter(x => x !== h).map(x => tpl.replace(h, x)) : []; },
+  send: tpl => { const m = tpl.match(/^We would appreciate your reply by (\{x\d+\})\.$/); return m ? [`We would be grateful if you could reply by ${m[1]}.`, `We would appreciate it if you could confirm your participation by ${m[1]}.`] : []; },
+  look: ALTS.look.concat(["We look forward to seeing you at the event."])
+});
+const altsFor = id => id === "fb" ? ALTS_FB : id === "inv" ? ALTS_INV : ALTS_REG;
 // 등록 서신 기본 유형
 {
   const rows = parseLetter(C.regStandard);
@@ -104,6 +122,16 @@ const ALTS_REG = Object.assign({}, ALTS, {
   const qi = D.types.findIndex(x => x.id === "quote");
   D.types.splice(qi + 1, 0, t);
 }
+// 연사 초청 서신 기본 유형 (12월 수업, 선생님 영문 원문 없음 → 풀 블록 형식 순서로 만든 기준 서신)
+{
+  const rows = parseLetter(C.invStandard);
+  const t = letterType("speaker", "연사 초청 서신", "연사에게 강연 초청 (행사 1년 전, 조직위원장 명의)", rows,
+    "G-STAR 2026 조직위원회 명의로 게임 회사 Northwind Games(가상)의 Creative Director Ms. Emily Carter를 연사로 초청하는 서신을 쓰세요. 서신 날짜 2025년 11월 3일(연사 초청은 1년 전). 행사: 2026년 11월 19일~22일, 부산 벡스코(BEXCO). 장소는 in을 맨 뒤 국가 앞에(at BEXCO, Busan, in the Republic of Korea). 목적: 게임 산업의 새로운 가치를 만들고(create new value in the game industry), 세계 사람들과 게임의 즐거움을 나누기(share the joy of games with people around the world). 강연: 프로그램 주제 AI and Narrative in Games, 강연 주제 How AI Is Changing Game Storytelling, 형식 강연(Lecture), 예상 청중 약 300명, 2026년 11월 20일 14:00–15:00, Conference Room 1, BEXCO, Busan. 제공: 왕복 비즈니스석 항공권, 5성급 호텔 2박, 강연료 500만 원, 체류 기간 모든 식사, 공항 픽업과 호텔 셔틀. 2025년 11월 17일까지 회신 요청(2주 안). 조직위원장 Gildong Hong, 작성자 PCO Minji Park(이니셜 GH/mp).",
+    ALTS_INV, C.invMore,
+    { facts: "행사 이름(G-STAR 2026), 날짜(2026년 11월 19~22일), 장소(부산 벡스코)", made: "연사와 회사 이름(가상), 서신 날짜, 행사 목적 문장, 강연 주제·형식·청중·시간·방 이름, 제공 사항, 회신 기한, 조직위원장 이름. 영어 문장은 반 서신과 수업 메모로 만든 것이라 선생님 원문이 아니에요", src: ["디지털투데이 영문판: G-STAR 2026은 2026년 11월 19~22일 부산 벡스코", "코리아중앙데일리: G-Star 2026은 AI 스토리텔링이 중심"] });
+  const ri = D.types.findIndex(x => x.id === "register");
+  D.types.splice(ri + 1, 0, t);
+}
 // 꺼 둔 유형(on: false)은 화면·카드·실전·유형 고르기에서 뺌. 데이터는 ALL_TYPES에 그대로 남음
 const ALL_TYPES = D.types.slice();
 D.types = ALL_TYPES.filter(t => t.on !== false);
@@ -113,7 +141,7 @@ const PTYPES = [];
 C.letters.forEach(L => C.people.forEach(p => {
   const lines = L.byPerson[p.id]; if (!lines) return;
   const ex = L.examples && L.examples[p.id];
-  PTYPES.push(Object.assign(letterType(`p-${L.id}-${p.id}`, `${p.name} · ${L.title.split(" (")[0]}`, ex || "내가 쓴 서신", parseLetter(lines), null, L.id === "fb" ? ALTS_FB : ALTS_REG), { person: p, letter: L, example: ex }));
+  PTYPES.push(Object.assign(letterType(`p-${L.id}-${p.id}`, `${p.name} · ${L.title.split(" (")[0]}`, ex || "내가 쓴 서신", parseLetter(lines), null, altsFor(L.id)), { person: p, letter: L, example: ex }));
 }));
 
 // 고른 사람의 서신(식음료·등록)이 맨 앞, 그다음 기본 유형
@@ -132,13 +160,13 @@ const korDate = s => { if (!s) return ""; const d = parse(s); return `${d.getMon
 /* ---------- 저장 ---------- */
 let cur = { type: null, stage: null, hint: 0, si: 0 };
 var CARDS_READY = false;
-// 이름 고르기: 기록은 이름별로 따로 저장 (선생님 기준은 예전 키 그대로)
+// 이름 고르기: 기록은 이름별로 따로 저장 (풀 블록 형식 기준은 예전 키 그대로)
 const UKEY = "ywl-user";
 let USER = null; try { USER = localStorage.getItem(UKEY); } catch (e) {}
 if (USER && USER !== "teacher" && !C.people.some(p => p.id === USER)) USER = null;
 const KEY0 = "ywl-v1", DKEY0 = "ywl-drafts";
 let KEY = KEY0, DKEY = DKEY0;
-const userName = () => USER && USER !== "teacher" ? (C.people.find(p => p.id === USER) || {}).name : "선생님 기준";
+const userName = () => USER && USER !== "teacher" ? (C.people.find(p => p.id === USER) || {}).name : "풀 블록 형식 기준";
 const DEF = { pass: 90, strict: false, examMin: 30, newPerDay: 15, typeIv: [1, 3, 7], cardIv: [1, 3, 7, 14, 30], examDate: "", sender: D.SIGN.sender, title: D.SIGN.title, org: D.SIGN.org, tel: D.SIGN.tel, email: D.SIGN.email, mode: "fullblock" };
 function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -228,8 +256,8 @@ function modelHTML(t, sc, ko) {
 }
 // 다른 표현마다 한 줄 쓰임 설명 (없으면 기본 설명)
 const ALT_NOTE = {
-  "To Whom It May Concern,": "받는 곳의 이름·부서를 모를 때 쓰는 공식 인사로, Dear 줄 전체를 대신해요(부서·장소 이름은 안 씀). 이번처럼 받는 곳을 알면 선생님 틀(Dear ~ at ~,)이 더 맞아요.",
-  "Dear Sir or Madam,": "받는 사람 이름을 모를 때 쓰는 공식 인사로, Dear 줄 전체를 대신해요. 받는 곳을 알면 선생님 틀(Dear ~ at ~,)이 더 맞아요.",
+  "To Whom It May Concern,": "받는 곳의 이름·부서를 모를 때 쓰는 공식 인사로, Dear 줄 전체를 대신해요(부서·장소 이름은 안 씀). 이번처럼 받는 곳을 알면 풀 블록 형식(Dear ~ at ~,)이 더 맞아요.",
+  "Dear Sir or Madam,": "받는 사람 이름을 모를 때 쓰는 공식 인사로, Dear 줄 전체를 대신해요. 받는 곳을 알면 풀 블록 형식(Dear ~ at ~,)이 더 맞아요.",
   "Dear Members,": "회원 전체에게 보낼 때 받는 사람 줄이에요.",
   "Dear Valued Members,": "회원에게 조금 더 정중하게 부를 때 써요.",
   "SUBJECT: Request for Registration": "제목 줄. 등록을 요청한다는 뜻이에요.",
@@ -284,8 +312,8 @@ const ALT_NOTE = {
 };
 // 뜻과 함께 보여 줄 '언제 쓰는지' 설명 (받는 사람 줄·맺음말만)
 const ALT_USE = {
-  "To Whom It May Concern,": "받는 곳의 이름·부서를 모를 때 써요(부서·장소 이름은 안 씀). 받는 곳을 알면 선생님 틀(Dear ~ at ~,)이 더 맞아요.",
-  "Dear Sir or Madam,": "받는 사람 이름을 모를 때 써요. 받는 곳을 알면 선생님 틀(Dear ~ at ~,)이 더 맞아요.",
+  "To Whom It May Concern,": "받는 곳의 이름·부서를 모를 때 써요(부서·장소 이름은 안 씀). 받는 곳을 알면 풀 블록 형식(Dear ~ at ~,)이 더 맞아요.",
+  "Dear Sir or Madam,": "받는 사람 이름을 모를 때 써요. 받는 곳을 알면 풀 블록 형식(Dear ~ at ~,)이 더 맞아요.",
   "Kind regards,": "무난하고 조금 부드러워요(수업 서신에 쓴 것).",
   "With the highest regards,": "가장 격식 있는 공문에 써요.",
   "Respectfully yours,": "직급이 높은 상대에게 써요.",
@@ -439,7 +467,7 @@ function who() {
   <div class="row between head"><div><div class="lbl">처음 한 번만 고르면 돼요</div><h1>누구의 서신으로 연습할까요?</h1></div></div>
   <div class="card"><p>이름을 고르면 단계 익히기가 내가 직접 쓴 서신(식음료 견적 요청, 등록 서신)으로 시작하고, 표현 카드에 내 문장이 먼저 나와요. 기록은 이름마다 따로 이 브라우저에 저장돼요.</p>
   <div class="whogrid">${C.people.map(p => `<button type="button" class="btn ${USER === p.id ? "pri" : "sec"}" data-u="${p.id}">${esc(p.name)}</button>`).join("")}</div>
-  <div class="row"><button type="button" class="btn ${USER === "teacher" ? "pri" : "sec"}" data-u="teacher">고르지 않기 (선생님 기준 서신)</button></div>
+  <div class="row"><button type="button" class="btn ${USER === "teacher" ? "pri" : "sec"}" data-u="teacher">고르지 않기 (풀 블록 형식 기준 서신)</button></div>
   <p class="lbl">나중에 맨 위 이름 단추로 언제든 바꿀 수 있어요.</p></div>`;
   document.querySelectorAll("[data-u]").forEach(b => b.onclick = () => { setUser(b.dataset.u); location.hash = "#home"; route(); });
 }
@@ -544,7 +572,7 @@ function clueHTML(t, sc, n, hint, ko) {
   if (hint === 0) return ko ? `<div class="lbl">떠올릴 문장의 뜻 · 영어 문장은 보이지 않아요</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}</span><span class="mono">${K(s)}</span></li>`).join("")}</ol>` : "";
   return `<div class="lbl">힌트 · 구조표${hint > 1 ? "와 첫 단어" : ""}</div><ol class="clue">${slots.map(s => `<li><span class="lbl">${esc(s.label)}</span><span class="mono">${hint > 1 ? esc(E.fill(s.options[0], v).split(/\s+/)[0]) + " …" : ""}${K(s)}</span></li>`).join("")}</ol>`;
 }
-/* ---------- 파트 (선생님 틀 순서) ---------- */
+/* ---------- 파트 (풀 블록 형식 순서) ---------- */
 const PART_LBL = { head: "머리 (발신자·날짜·받는 사람·제목)", greet: "인사말", event: "행사 소개", aim: "행사 목적", request: "요청 문장", info: "안내 문장", details: "세부사항", send: "회신 요청", thanks: "마지막 인사", close: "맺음말·서명", form: "첨부 등록신청서" };
 const PART_SHORT = { head: "머리", greet: "인사말", event: "행사 소개", aim: "목적", request: "요청", info: "안내", details: "세부사항", send: "회신 요청", thanks: "마지막 인사", close: "맺음말·서명", form: "등록신청서" };
 function partKey(s) {
@@ -606,8 +634,8 @@ function stage(arg) {
     <div><div class="lbl">단계 익히기 · ${esc(t.name)} · ${curPart ? "파트: " + esc(curPart.label) : "전체로 이어 치기"}${review ? " · 오늘 복습" : ""}</div><h1>${n}단계 · ${esc(STAGES[n - 1][0])}</h1></div>
     <div class="row"><label class="sr" for="tSel">서신 유형</label><select id="tSel"><optgroup label="기본 유형">${D.types.map(x => `<option value="${x.id}" ${x.id === t.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>${myTypes().length ? `<optgroup label="내 서신">${myTypes().map(x => `<option value="${x.id}" ${x.id === t.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>` : ""}${t.person && !myTypes().includes(t) ? `<optgroup label="보고 있는 서신"><option value="${t.id}" selected>${esc(t.name)}</option></optgroup>` : ""}${t.past ? `<optgroup label="기출"><option value="${t.id}" selected>${esc(t.name)}</option></optgroup>` : ""}</select>${t.scenarios.length > 1 ? `<label class="sr" for="scSel">상황</label><select id="scSel">${t.scenarios.map((x, i) => `<option value="${i}" ${i === cur.si ? "selected" : ""}>상황 ${i + 1} · ${esc(scName(x))}</option>`).join("")}</select>` : ""}</div>
   </div>
-  <nav class="ptabs parts" aria-label="파트 (선생님 틀 순서)">${parts.map((x, i) => { const pp = S.types[t.id + "~" + x.id]; const mark = pp && pp.done5 ? " ✓" : pp && pp.tries ? ` · ${pp.unlocked}단계` : ""; return `<button type="button" data-part="${x.id}" class="${x.id === cur.part ? "on" : ""}" ${x.id === cur.part ? 'aria-current="true"' : ""}>${i + 1}. ${esc(x.short)}${mark}</button>`; }).join("")}<button type="button" data-part="all" class="all ${cur.part === "all" ? "on" : ""}">전체로 이어 치기${tp(t.id).done5 ? " ✓" : ""}</button></nav>
-  <p class="lbl">선생님 틀 순서대로 파트를 나눴어요. 짧은 자리는 묶고, 파트마다 5단계를 따로 통과해요. 다 익히면 '전체로 이어 치기'로 서신 전체를 칩니다.</p>
+  <nav class="ptabs parts" aria-label="파트 (풀 블록 형식 순서)">${parts.map((x, i) => { const pp = S.types[t.id + "~" + x.id]; const mark = pp && pp.done5 ? " ✓" : pp && pp.tries ? ` · ${pp.unlocked}단계` : ""; return `<button type="button" data-part="${x.id}" class="${x.id === cur.part ? "on" : ""}" ${x.id === cur.part ? 'aria-current="true"' : ""}>${i + 1}. ${esc(x.short)}${mark}</button>`; }).join("")}<button type="button" data-part="all" class="all ${cur.part === "all" ? "on" : ""}">전체로 이어 치기${tp(t.id).done5 ? " ✓" : ""}</button></nav>
+  <p class="lbl">풀 블록 형식(Full Block) 순서대로 파트를 나눴어요. 짧은 자리는 묶고, 파트마다 5단계를 따로 통과해요. 다 익히면 '전체로 이어 치기'로 서신 전체를 칩니다.</p>
   <div class="split">
     <nav class="steps" aria-label="단계"><ol>${STAGES.map((s, i) => {
       const k = i + 1, open = p.done5 || k <= p.unlocked, best = p.best[k];
@@ -702,7 +730,10 @@ function resultHTML(g, lay, pass, msg, extra) {
 
 /* ================= 표현 카드 ================= */
 let sess = null;
-function cards() {
+// 하위 탭: 암기 테스트(#cards) / 카드 전체 보기(#cards-all, 접지 않고 펼쳐서)
+const cardTabs = on => `<nav class="ptabs" aria-label="표현 카드"><a href="#cards" class="${on === "test" ? "on" : ""}" ${on === "test" ? 'aria-current="page"' : ""}>암기 테스트</a><a href="#cards-all" class="${on === "all" ? "on" : ""}" ${on === "all" ? 'aria-current="page"' : ""}>카드 전체 보기 (단어·숙어 ${CARDS.length}장)</a></nav>`;
+function cards(arg) {
+  if (arg === "all") { sess = null; return cardList(); }
   const td = today();
   if (S.newToday.date !== td) S.newToday = { date: td, n: 0 };
   if (!sess) {
@@ -711,11 +742,8 @@ function cards() {
     const fresh = CARDS.filter(c => !S.cards[c.id]).slice(0, nAvail);
     const cats = [...new Set(CARDS.map(c => c.cat))];
     app().innerHTML = `
-    <div class="row between head"><div><div class="lbl">표현 카드</div><h1>오늘 카드 ${due.length + fresh.length}장</h1></div></div>
-    <details class="card"><summary><b>카드 전체 보기 (${CARDS.length}장)</b></summary>
-      <label class="sr" for="cq">카드 찾기</label><input id="cq" type="search" placeholder="뜻이나 영어로 찾기">
-      <div class="scroll"><table class="stack"><thead><tr><th>분류</th><th>뜻</th><th>영어</th><th>들어가는 자리·예시</th><th>다음 복습</th></tr></thead><tbody id="ctab"></tbody></table></div>
-    </details>
+    <div class="row between head"><div><div class="lbl">표현 카드 · 암기 테스트</div><h1>오늘 카드 ${due.length + fresh.length}장</h1></div></div>
+    ${cardTabs("test")}
     <div class="card cstart">
       <p>복습 <b>${due.length}장</b> · 새 카드 <b>${fresh.length}장</b>. 한국어 뜻을 보고 영어를 타자로 칩니다. 빈칸(___)은 치지 않아도 되고, 대소문자와 문장부호는 보지 않아요.</p>
       <div class="row"><label class="lbl" for="cat">범위</label><select id="cat"><option value="">전체</option>${cats.map(c => `<option>${esc(c)}</option>`).join("")}</select>
@@ -723,14 +751,26 @@ function cards() {
       <button type="button" class="btn sec" id="cextra">아무 카드나 10장 더 풀기</button></div>
       <p class="lbl">맞힌 카드는 ${S.settings.cardIv.join("·")}일 간격으로 다시 나오고, 틀린 카드는 다음 날 다시 나와요. 간격은 근거의 원칙을 따른 출발값이라 설정에서 바꿀 수 있어요.</p>
     </div>`;
-    const draw = q => { q = (q || "").toLowerCase(); $("#ctab").innerHTML = CARDS.filter(c => !q || (c.ko + c.show + c.cat).toLowerCase().includes(q)).map(c => { const s = S.cards[c.id]; return `<tr><td>${esc(c.cat)}</td><td>${esc(c.ko)}</td><td class="mono">${esc(c.show)}</td><td class="small">${esc(c.where || "")}${c.exHTML ? `<div class="mono small">${c.exHTML}</div>` : ""}</td><td>${s ? korDate(s.due) : "새 카드"}</td></tr>`; }).join(""); };
-    draw(); $("#cq").oninput = e => draw(e.target.value);
     const start = (list, isNew) => { sess = { q: list.map(c => ({ id: c.id, first: true })), done: 0, right: 0, total: list.length, newIds: new Set(isNew) }; cardStep(); };
     $("#cgo").onclick = () => { const c = $("#cat").value; const d = due.filter(x => !c || x.cat === c), f = fresh.filter(x => !c || x.cat === c); start(d.concat(f), f.map(x => x.id)); };
     $("#cextra").onclick = () => { const c = $("#cat").value; const pool = CARDS.filter(x => !c || x.cat === c).sort(() => Math.random() - 0.5).slice(0, 10); start(pool.map(x => x), []); sess.free = true; };
     return;
   }
   cardStep();
+}
+function cardList() {
+  const cats = [...new Set(CARDS.map(c => c.cat))];
+  app().innerHTML = `
+  <div class="row between head"><div><div class="lbl">표현 카드 · 카드 전체 보기</div><h1>단어·숙어 ${CARDS.length}장</h1></div></div>
+  ${cardTabs("all")}
+  <div class="card">
+    <div class="row"><label class="sr" for="cq">카드 찾기</label><input id="cq" type="search" placeholder="뜻이나 영어로 찾기">
+    <label class="lbl" for="ccat">분류</label><select id="ccat"><option value="">전체</option>${cats.map(c => `<option>${esc(c)}</option>`).join("")}</select></div>
+    <div class="scroll"><table class="stack"><thead><tr><th>분류</th><th>뜻</th><th>영어</th><th>들어가는 자리·예시</th><th>다음 복습</th></tr></thead><tbody id="ctab"></tbody></table></div>
+  </div>`;
+    const draw = q => { q = (q || "").toLowerCase(); $("#ctab").innerHTML = CARDS.filter(c => (!$("#ccat").value || c.cat === $("#ccat").value) && (!q || (c.ko + c.show + c.cat).toLowerCase().includes(q))).map(c => { const s = S.cards[c.id]; return `<tr><td>${esc(c.cat)}</td><td>${esc(c.ko)}</td><td class="mono">${esc(c.show)}</td><td class="small">${esc(c.where || "")}${c.exHTML ? `<div class="mono small">${c.exHTML}</div>` : ""}</td><td>${s ? korDate(s.due) : "새 카드"}</td></tr>`; }).join(""); };
+    draw(); $("#cq").oninput = e => draw(e.target.value);
+  $("#ccat").onchange = () => draw($("#cq").value);
 }
 function cardStep() {
   if (!sess.q.length) {
@@ -929,25 +969,36 @@ function records() {
 /* ================= 반 서신 ================= */
 function rowHTML(r, pLabel, alts) {
   const own = r.text.replace(/[{}]/g, "");
-  const al = alts ? (alts[r.k] || []).filter(a => a !== own).slice(0, 3) : [];
+  let al = [];
+  if (alts && typeof alts[r.k] === "function") {
+    let n = 0; const v = {};
+    const tpl = r.text.replace(/\{([^}]*)\}/g, (m, val) => { const k = "x" + (n++); v[k] = val; return "{" + k + "}"; });
+    al = alts[r.k](tpl, v).map(a => a.replace(/\{(x\d+)\}/g, (m, k) => "{" + v[k] + "}")).slice(0, 3);
+  } else if (alts) al = (alts[r.k] || []).filter(a => a !== own).slice(0, 3);
   const txt = tplHTML(r.text, {}, true).replace(/\n/g, "<br>");
   const tag = r.supplied ? chip("보충", "warn") : r.personal ? chip(pLabel || "개인", "pers") : chip("공통", "");
   return `<li class="lrow ${r.personal ? "is-p" : ""}"><span class="lbl">${esc(r.label)}</span><div><span class="mono">${txt}</span> ${tag}${r.fix ? `<p class="fixnote">고친 곳 · ${esc(r.fix)}</p>` : ""}${r.note ? `<p class="lbl">${esc(r.note)}</p>` : ""}${al.length ? `<details class="alts in"><summary class="lbl">다른 표현 보기 (이 줄 대신 써도 정답)</summary><ul class="plain">${al.map(a => `<li><span class="mono small">${tplHTML(a, {}, true)}</span><p class="lbl">${esc(altNote(a, { row: r }))}</p></li>`).join("")}</ul></details>` : ""}</div></li>`;
 }
+// 장소의 in 위치 안내 (연사 초청, 민재 서신 제외)
+const IN_GUIDE = `<div class="card note-in"><h3>장소의 in 위치</h3><p class="small">선생님은 in을 웬만하면 맨 뒤로 빼서 국가와 함께 쓰라고 하셨어요. in을 뒤로 뺄 때는 도시 뒤에도 쉼표를 찍어요.</p>
+  <ul class="plain small"><li><span class="mono">at BEXCO, Busan, in South Korea.</span></li><li><span class="mono">at BEXCO, Busan, in the Republic of Korea.</span> <span class="lbl">Republic of Korea 앞에 in이 바로 오면 the를 붙여요.</span></li>
+  <li><span class="mono">at BEXCO in Busan, Republic of Korea.</span> <span class="lbl">in을 앞에 쓴 이 형태도 틀리지 않아요. 단계 익히기에서는 두 형태 모두 정답이에요.</span></li></ul>
+  <p class="lbl">장소 이름 앞에는 the를 쓰지 않아요(at the BEXCO ✕).</p></div>`;
 function classView(arg) {
   const [lid0, pid0] = (arg || "fb").split("-");
   const L = C.letters.find(x => x.id === lid0) || C.letters[0];
   const pid = pid0 || "teacher";
-  const tabs = [{ id: "teacher", name: "선생님 기준" }].concat(C.people.filter(p => L.byPerson[p.id]));
+  const tabs = [{ id: "teacher", name: "풀 블록 형식" }].concat(C.people.filter(p => L.byPerson[p.id]));
   let body = "";
   if (pid === "teacher") {
     const base = typeById(L.base);
     const cmpKeys = ["greet", "event", "aim", "request", "send", "offer", "thanks", "look", "close"];
     const rowsBy = {};
     C.people.forEach(p => { if (L.byPerson[p.id]) rowsBy[p.id] = parseLetter(L.byPerson[p.id]); });
-    body = `<div class="card"><h2>선생님 틀</h2><p class="lbl">${esc(L.teacherNote)}</p><ol class="outline">${L.teacher.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+    body = `<div class="card"><h2>풀 블록 형식 (Full Block) 틀</h2><p class="lbl">${esc(L.teacherNote)}</p><ol class="outline">${L.teacher.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
       <div class="row"><a class="btn pri" href="#stage-${base.id}">기준 서신으로 단계 익히기</a></div></div>
-      <div class="card"><h2>기준 서신 (공통 문장)</h2><p class="lbl">누구나 같이 써도 되는 문장이에요.${L.id === "fb" ? " 행사 값은 실제 행사(APEC 2025 경주 정상회의)를 바탕으로 새로 지은 상황이에요. 단계 익히기에서 다른 상황(2026 화천산천어축제)도 고를 수 있어요." : " 단계 익히기에서 실제 행사를 바탕으로 지은 다른 상황 2개(우리 바다 컨퍼런스, ITS 세계총회)도 고를 수 있어요."}</p><pre class="model">${modelHTML(base, base.scenarios[0])}</pre>${LEGEND}</div>
+      <div class="card"><h2>기준 서신 (공통 문장)</h2><p class="lbl">누구나 같이 써도 되는 문장이에요.${L.id === "fb" ? " 행사 값은 실제 행사(APEC 2025 경주 정상회의)를 바탕으로 새로 지은 상황이에요. 단계 익히기에서 다른 상황(2026 화천산천어축제)도 고를 수 있어요." : L.id === "inv" ? " 행사 값은 실제 행사(G-STAR 2026)를 바탕으로 새로 지은 상황이고, 연사와 회사는 가상이에요. 단계 익히기에서 다른 상황 2개(AGF 2026, 2026 서울국제도서전)도 고를 수 있어요." : " 단계 익히기에서 실제 행사를 바탕으로 지은 다른 상황 2개(우리 바다 컨퍼런스, ITS 세계총회)도 고를 수 있어요."}</p><pre class="model">${modelHTML(base, base.scenarios[0])}</pre>${LEGEND}</div>
+      ${L.id === "inv" ? IN_GUIDE : ""}
       <div class="card"><h2>개인 문장 비교</h2><p class="lbl">자리마다 각자 고른 문장이에요. 겹치지 않게 골랐으니 내 문장을 정해서 외우면 돼요.</p>
       <div class="scroll"><table class="stack cmp"><thead><tr><th>자리</th>${tabs.slice(1).map(p => `<th>${esc(p.name)}</th>`).join("")}</tr></thead><tbody>
       ${cmpKeys.map(k => `<tr><td>${esc(KEYLBL[k])}</td>${tabs.slice(1).map(p => { const rs = rowsBy[p.id].filter(r => r.k === k); return `<td class="mono">${rs.map(r => tplHTML(r.text, {}, true).replace(/\n/g, "<br>")).join("<br>") || "–"}</td>`; }).join("")}</tr>`).join("")}
@@ -957,16 +1008,16 @@ function classView(arg) {
     const t = PTYPES.find(x => x.id === `p-${L.id}-${pid}`);
     const rows = t.rows;
     const np = rows.filter(r => r.personal).length, nf = rows.filter(r => r.fix).length, ns = rows.filter(r => r.supplied).length;
-    body = `<div class="card"><div class="row between"><div><h2>${esc(t.person.name)}님의 ${esc(L.title)}</h2>${t.example ? `<p>${chip(t.example, "warn")} 원문이 끝나지 않아서, 앞부분을 살려 쉬운 문장으로 완성한 예시예요. 이대로 쓸지, 직접 채울지는 해주님이 정하시면 돼요.</p>` : ""}</div>
+    body = `<div class="card"><div class="row between"><div><h2>${esc(t.person.name)}님의 ${esc(L.title)}</h2>${t.example ? `<p>${chip(t.example, "warn")} 원문이 끝나지 않아서, 앞부분을 살려 쉬운 문장으로 완성한 예시예요. 이대로 쓸지, 직접 채울지는 해주님이 정하시면 돼요.</p>` : ""}${L.guess && L.guess[pid] ? `<p>${chip("이름 추정", "warn")} ${esc(L.guess[pid])}</p>` : ""}</div>
       ${t.person.id === USER ? `<div class="row"><a class="btn pri" href="#stage-${t.id}">내 서신으로 단계 익히기</a></div>` : ""}</div>
       <div class="facts">${chip(`개인 문장 ${np}`, "pers")} ${chip(`공통 문장 ${rows.length - np - ns}`)}${ns ? " " + chip(`보충 ${ns}`, "warn") : ""} ${chip(`고친 곳 ${nf}`, nf ? "bad" : "good")}</div>
-      <p class="lbl">개인 = 이 사람이 고른 문장, 공통 = 누구나 같이 써도 되는 형식 문장. 학생 연락처는 예시값으로 바꿨어요.</p>${LEGEND}
-      <ol class="letter">${rows.map(r => rowHTML(r, null, L.id === "fb" ? ALTS_FB : ALTS_REG)).join("")}</ol></div>`;
+      <p class="lbl">개인 = 이 사람이 고른 문장, 공통 = 누구나 같이 써도 되는 형식 문장. 학생 연락처는 예시값으로 바꿨어요.</p>${LEGEND}${L.id === "inv" && pid !== "minjae" ? IN_GUIDE : ""}
+      <ol class="letter">${rows.map(r => rowHTML(r, null, altsFor(L.id))).join("")}</ol></div>`;
   }
   app().innerHTML = `
   <div class="row between head"><div><div class="lbl">규칙·비교 · ${esc(L.date)}</div><h1>${esc(L.title)}</h1></div>
     <div class="row">${C.letters.map(x => `<a class="btn ${x.id === L.id ? "pri" : "sec"}" href="#class-${x.id}${pid !== "teacher" && x.byPerson[pid] ? "-" + pid : ""}">${esc(x.title.split(" (")[0])}</a>`).join("")}</div></div>
-  <nav class="ptabs" aria-label="사람별">${tabs.map(p => `<a href="#class-${L.id}${p.id === "teacher" ? "" : "-" + p.id}" class="${p.id === pid ? "on" : ""}" ${p.id === pid ? 'aria-current="page"' : ""}>${esc(p.name)}${L.examples && L.examples[p.id] ? " · 예시" : ""}</a>`).join("")}</nav>
+  <nav class="ptabs" aria-label="사람별">${tabs.map(p => `<a href="#class-${L.id}${p.id === "teacher" ? "" : "-" + p.id}" class="${p.id === pid ? "on" : ""}" ${p.id === pid ? 'aria-current="page"' : ""}>${esc(p.name)}${L.examples && L.examples[p.id] ? " · 예시" : ""}${L.guess && L.guess[p.id] ? " · 추정" : ""}</a>`).join("")}</nav>
   ${body}
   <details class="card"><summary><b>수업 메모</b></summary><ul class="plain">${C.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>`;
 }
@@ -1020,7 +1071,7 @@ function settings() {
   </form>
   <div class="card"><h3>이 사이트가 쓰는 학습법의 근거</h3><ul class="plain">${D.sources.method.map(s => `<li>${esc(s)}</li>`).join("")}</ul></div>
   <div class="card"><h3>서신 표현의 출처</h3><ul class="plain">${D.sources.class.concat(D.sources.words).map(s => `<li>${esc(s)}</li>`).join("")}</ul>
-  <p class="lbl">견적 요청 서신은 12월 18일 수업 정리를, 등록 서신은 선생님 작성 요청과 반 답안의 공통 문장을 따랐어요. 초청·예약 확인·감사·협조 요청 서신은 아직 수업에서 배우지 않아 꺼 두었고, 배울 때마다 하나씩 켤 예정이에요.</p></div>`;
+  <p class="lbl">견적 요청 서신은 12월 18일 수업 정리를, 등록 서신은 선생님 작성 요청과 반 답안의 공통 문장을, 연사 초청 서신은 풀 블록 형식 순서와 반 서신·수업 메모를 따랐어요. 예약 확인·감사·협조 요청 서신은 아직 수업에서 배우지 않아 꺼 두었고, 배울 때마다 하나씩 켤 예정이에요.</p></div>`;
   const nums = s => s.split(/[,\s]+/).map(Number).filter(n => n > 0).slice(0, 8);
   $("#sf").onsubmit = e => {
     e.preventDefault();
