@@ -376,32 +376,18 @@ function modelText(t, sc) {
 /* ---------- 카드 목록 ---------- */
 const normAns = s => s.replace(/[\u2018\u2019]/g, "'").toLowerCase().replace(/_+/g, " ").replace(/[^a-z0-9&']+/g, " ").replace(/'/g, "").trim().replace(/\s+/g, " ");
 const CARDS = [];
-// 내 문장 카드: 고른 사람이 직접 쓴 개인 문장 (식음료·등록)
-function myRows() {
-  if (!USER || USER === "teacher") return [];
-  const out = [];
-  C.letters.forEach(L => { const lines = L.byPerson[USER]; if (!lines) return; parseLetter(lines).forEach(r => { if (r.personal) out.push(Object.assign({ L }, r)); }); });
-  return out;
-}
-const hintOf = t => t.replace(/[A-Za-z0-9'&]+/g, w => w[0]).replace(/\s+/g, " ");
+// 단어·숙어만 담아요. 서신 문장 외우기는 단계 익히기에서 해요. 요즘 배우는 연사 초청 단어·숙어가 맨 앞에 와요.
 function buildCards() {
   CARDS.length = 0;
   const seen = new Set();
-  myRows().forEach(r => {
-    const filled = r.text.replace(/\{([^}]*)\}/g, "$1").replace(/\n/g, " ");
-    const vals = (r.text.match(/\{([^}]*)\}/g) || []).map(m => m.slice(1, -1));
-    const id = "m:" + filled; if (seen.has(id)) return; seen.add(id);
-    CARDS.push({ id, cat: "내 문장 · " + r.L.title.split(" (")[0], ko: `${r.label} 자리에 쓰는 내 문장 · 첫 글자: ${hintOf(filled)}` + (vals.length ? ` · 바꿔 넣는 값: ${vals.join(", ")}` : ""), show: filled, ans: [normAns(filled)], note: "내가 쓴 서신의 개인 문장", ex: "", kind: "card" });
-  });
-  D.cards.forEach(([cat, ko, en, note, ex]) => {
-    const id = "c:" + en; if (seen.has(id)) return; seen.add(id);
-    if (D.cardFor && OFF.has(D.cardFor[en])) return;
-    CARDS.push({ id, cat, ko, show: en, ans: en.split(" / ").map(normAns), note, ex, kind: "card" });
-  });
-  C.cards.forEach(([cat, ko, en, note, ex]) => {
+  const isInv = c => c[0].startsWith("연사 초청");
+  const add = ([cat, ko, en, note, ex]) => {
     const id = "c:" + en; if (seen.has(id)) return; seen.add(id);
     CARDS.push({ id, cat, ko, show: en, ans: en.split(" / ").map(normAns), note, ex, kind: "card" });
-  });
+  };
+  C.cards.filter(isInv).forEach(add);
+  D.cards.filter(c => !(D.cardFor && OFF.has(D.cardFor[c[2]]))).forEach(add);
+  C.cards.filter(c => !isInv(c)).forEach(add);
   D.grammar.forEach(([q, a, note]) => CARDS.push({ id: "g:" + q, cat: "문법", ko: q, show: a.join(" / "), ans: a.map(normAns), note, ex: "", kind: "grammar" }));
   enrichCards();
 }
@@ -413,6 +399,7 @@ function enrichCards() {
   const norm = x => x.toLowerCase().replace(/\s+/g, " ").trim();
   CARDS.forEach(c => {
     if (c.kind === "grammar") { c.where = "문법"; return; }
+    if (c.cat.startsWith("연사 초청")) { c.where = "연사 초청 서신"; if (c.ex) c.exHTML = B(c.ex); return; }
     const stems = c.show.split(" / ").map(x => norm(x.split("___")[0].replace(/[,:.]+$/, ""))).filter(x => x.length >= 5).sort((a, b) => b.length - a.length);
     const hit = stems.length ? lines.find(L => stems.some(st => L.text.includes(st))) : null;
     if (hit) {
@@ -420,7 +407,7 @@ function enrichCards() {
       c.exHTML = tplHTML(hit.sl.options[0], hit.v).replace(/\n/g, "<br>");
       c.alts = optsOf(hit.sl, hit.v).slice(1).map(o => ({ html: tplHTML(o.tpl, o.v).replace(/\n/g, "<br>"), note: o.note || altNote(o.tpl, hit.sl) }));
     } else {
-      c.where = c.cat.startsWith("내 문장") ? c.ko.split(" 자리")[0] : (CAT_WHERE[c.cat] || (/^수업/.test(c.cat) ? "수업 서신 본문" : "본문 단어 (여러 자리)"));
+      c.where = CAT_WHERE[c.cat] || (/^수업/.test(c.cat) ? "수업 서신 본문" : "본문 단어 (여러 자리)");
       if (c.ex) c.exHTML = B(c.ex);
     }
   });
@@ -465,7 +452,7 @@ const app = () => $("#app");
 function who() {
   app().innerHTML = `
   <div class="row between head"><div><div class="lbl">처음 한 번만 고르면 돼요</div><h1>누구의 서신으로 연습할까요?</h1></div></div>
-  <div class="card"><p>이름을 고르면 단계 익히기가 내가 직접 쓴 서신(식음료 견적 요청, 등록 서신)으로 시작하고, 표현 카드에 내 문장이 먼저 나와요. 기록은 이름마다 따로 이 브라우저에 저장돼요.</p>
+  <div class="card"><p>이름을 고르면 단계 익히기가 내가 직접 쓴 서신(식음료 견적 요청, 등록 서신, 연사 초청 서신)으로 시작해요. 기록은 이름마다 따로 이 브라우저에 저장돼요.</p>
   <div class="whogrid">${C.people.map(p => `<button type="button" class="btn ${USER === p.id ? "pri" : "sec"}" data-u="${p.id}">${esc(p.name)}</button>`).join("")}</div>
   <div class="row"><button type="button" class="btn ${USER === "teacher" ? "pri" : "sec"}" data-u="teacher">고르지 않기 (풀 블록 형식 기준 서신)</button></div>
   <p class="lbl">나중에 맨 위 이름 단추로 언제든 바꿀 수 있어요.</p></div>`;
@@ -768,7 +755,7 @@ function cardList() {
     <label class="lbl" for="ccat">분류</label><select id="ccat"><option value="">전체</option>${cats.map(c => `<option>${esc(c)}</option>`).join("")}</select></div>
     <div class="scroll"><table class="stack"><thead><tr><th>분류</th><th>뜻</th><th>영어</th><th>들어가는 자리·예시</th><th>다음 복습</th></tr></thead><tbody id="ctab"></tbody></table></div>
   </div>`;
-    const draw = q => { q = (q || "").toLowerCase(); $("#ctab").innerHTML = CARDS.filter(c => (!$("#ccat").value || c.cat === $("#ccat").value) && (!q || (c.ko + c.show + c.cat).toLowerCase().includes(q))).map(c => { const s = S.cards[c.id]; return `<tr><td>${esc(c.cat)}</td><td>${esc(c.ko)}</td><td class="mono">${esc(c.show)}</td><td class="small">${esc(c.where || "")}${c.exHTML ? `<div class="mono small">${c.exHTML}</div>` : ""}</td><td>${s ? korDate(s.due) : "새 카드"}</td></tr>`; }).join(""); };
+    const draw = q => { q = (q || "").toLowerCase(); $("#ctab").innerHTML = CARDS.filter(c => (!$("#ccat").value || c.cat === $("#ccat").value) && (!q || (c.ko + c.show + c.cat).toLowerCase().includes(q))).map(c => { const s = S.cards[c.id]; return `<tr><td class="cat">${esc(c.cat)}</td><td>${esc(c.ko)}</td><td class="mono">${esc(c.show)}</td><td class="small">${esc(c.where || "")}${c.exHTML ? `<div class="mono small">${c.exHTML}</div>` : ""}</td><td class="nw">${s ? korDate(s.due) : "새 카드"}</td></tr>`; }).join(""); };
     draw(); $("#cq").oninput = e => draw(e.target.value);
   $("#ccat").onchange = () => draw($("#cq").value);
 }
